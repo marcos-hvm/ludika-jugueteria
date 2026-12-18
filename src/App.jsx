@@ -22,7 +22,9 @@ import {
   Boxes,
   Sparkles,
   Palette,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Images,
+  Lock
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
@@ -35,12 +37,14 @@ const FALLBACK_PRODUCTS = [
     sale_price: 1299,
     is_on_sale: true,
     category: 'Figuras de Acción',
+    categories: ['Figuras de Acción', 'Educativos'],
     stock: 6,
     colors: [
       { name: 'Rojo', hex: '#EF4444' },
       { name: 'Azul', hex: '#3B82F6' }
     ],
-    image_url: 'https://images.unsplash.com/photo-1535378917042-10a22c95931a?w=600&auto=format&fit=crop&q=80'
+    image_url: 'https://images.unsplash.com/photo-1535378917042-10a22c95931a?w=600&auto=format&fit=crop&q=80',
+    secondary_image_url: ''
   },
   {
     id: 'demo-2',
@@ -50,9 +54,11 @@ const FALLBACK_PRODUCTS = [
     sale_price: null,
     is_on_sale: false,
     category: 'Construcción',
+    categories: ['Construcción'],
     stock: 2,
     colors: [],
-    image_url: 'https://images.unsplash.com/photo-1587654780291-39c9404d746b?w=600&auto=format&fit=crop&q=80'
+    image_url: 'https://images.unsplash.com/photo-1587654780291-39c9404d746b?w=600&auto=format&fit=crop&q=80',
+    secondary_image_url: ''
   },
   {
     id: 'demo-3',
@@ -62,12 +68,14 @@ const FALLBACK_PRODUCTS = [
     sale_price: 499,
     is_on_sale: true,
     category: 'Peluches',
+    categories: ['Peluches'],
     stock: 0,
     colors: [
       { name: 'Café', hex: '#92400E' },
       { name: 'Rosa', hex: '#EC4899' }
     ],
-    image_url: 'https://images.unsplash.com/photo-1559454403-b8fb88521f11?w=600&auto=format&fit=crop&q=80'
+    image_url: 'https://images.unsplash.com/photo-1559454403-b8fb88521f11?w=600&auto=format&fit=crop&q=80',
+    secondary_image_url: ''
   },
   {
     id: 'demo-4',
@@ -77,9 +85,11 @@ const FALLBACK_PRODUCTS = [
     sale_price: null,
     is_on_sale: false,
     category: 'Educativos',
+    categories: ['Educativos'],
     stock: 8,
     colors: [{ name: 'Verde', hex: '#22C55E' }],
-    image_url: 'https://images.unsplash.com/photo-1596461404969-9ae70f2830c1?w=600&auto=format&fit=crop&q=80'
+    image_url: 'https://images.unsplash.com/photo-1596461404969-9ae70f2830c1?w=600&auto=format&fit=crop&q=80',
+    secondary_image_url: ''
   }
 ];
 
@@ -136,6 +146,21 @@ function normalizeColors(rawColors) {
       return null;
     })
     .filter(Boolean);
+}
+
+function getProductCategories(product) {
+  const list = [];
+  if (Array.isArray(product?.categories)) {
+    product.categories.forEach((c) => {
+      const clean = String(c || '').trim();
+      if (clean && !list.includes(clean)) list.push(clean);
+    });
+  }
+  const primary = String(product?.category || '').trim();
+  if (primary && !list.includes(primary)) {
+    list.unshift(primary);
+  }
+  return list;
 }
 
 function getAssignedWhatsAppNumber() {
@@ -218,10 +243,11 @@ const EMPTY_FORM = {
   description: '',
   price: '',
   sale_price: '',
-  category: 'Figuras de Acción',
+  categories: ['Figuras de Acción'],
   stock: '10',
   colors: [],
   image_url: '',
+  secondary_image_url: '',
   is_on_sale: false
 };
 
@@ -231,12 +257,16 @@ export default function App() {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [editingCategoryName, setEditingCategoryName] = useState(null);
+  const [editingCategoryDraft, setEditingCategoryDraft] = useState('');
+
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Todo');
 
-  // Selección de color por producto y vista rápida
+  // Selección de color, foto activa (0 o 1) y vista rápida
   const [selectedColorsByProduct, setSelectedColorsByProduct] = useState({});
+  const [activePhotoIndexByProduct, setActivePhotoIndexByProduct] = useState({});
   const [quickViewProduct, setQuickViewProduct] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
@@ -255,6 +285,7 @@ export default function App() {
   // Formulario de alta / edición
   const [editingId, setEditingId] = useState(null);
   const [imageFile, setImageFile] = useState(null);
+  const [secondaryImageFile, setSecondaryImageFile] = useState(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [newColorName, setNewColorName] = useState('');
@@ -278,11 +309,17 @@ export default function App() {
     }, 2600);
   };
 
-  const sanitizeProduct = (raw) => ({
-    ...raw,
-    stock: Math.max(0, Number.isFinite(Number(raw.stock)) ? parseInt(raw.stock, 10) : 10),
-    colors: normalizeColors(raw.colors)
-  });
+  const sanitizeProduct = (raw) => {
+    const normalizedCats = getProductCategories(raw);
+    return {
+      ...raw,
+      category: normalizedCats[0] || raw.category || 'General',
+      categories: normalizedCats,
+      secondary_image_url: raw.secondary_image_url || '',
+      stock: Math.max(0, Number.isFinite(Number(raw.stock)) ? parseInt(raw.stock, 10) : 10),
+      colors: normalizeColors(raw.colors)
+    };
+  };
 
   const fetchProducts = async () => {
     setLoadingProducts(true);
@@ -303,7 +340,7 @@ export default function App() {
     } else {
       const loaded = (data || []).map(sanitizeProduct);
       setProducts(loaded);
-      const fromProducts = loaded.map((p) => p.category).filter(Boolean);
+      const fromProducts = loaded.flatMap((p) => getProductCategories(p));
       if (fromProducts.length > 0) {
         setCategories((prev) => Array.from(new Set([...prev, ...fromProducts])));
       }
@@ -327,7 +364,6 @@ export default function App() {
     return () => listener.subscription.unsubscribe();
   }, [hasSupabaseConfig]);
 
-  // Abrir automáticamente vista rápida si entran con ?producto=ID
   useEffect(() => {
     if (!products.length) return;
     const params = new URLSearchParams(window.location.search);
@@ -339,6 +375,24 @@ export default function App() {
       }
     }
   }, [products]);
+
+  const getProductPhotos = (product) => {
+    const photos = [];
+    if (product?.image_url) photos.push(product.image_url);
+    if (product?.secondary_image_url && product.secondary_image_url !== product.image_url) {
+      photos.push(product.secondary_image_url);
+    }
+    return photos;
+  };
+
+  const getActivePhoto = (product) => {
+    const photos = getProductPhotos(product);
+    const idx = activePhotoIndexByProduct[product.id] || 0;
+    return photos[idx] || photos[0] || '';
+  };
+
+  const countProductsInCategory = (catName) =>
+    products.filter((p) => getProductCategories(p).includes(catName)).length;
 
   const getActiveColor = (product) => {
     const colors = normalizeColors(product.colors);
@@ -382,11 +436,91 @@ export default function App() {
     if (!categories.some((c) => c.toLowerCase() === clean.toLowerCase())) {
       setCategories((prev) => [...prev, clean]);
     }
-    setFormData((prev) => ({ ...prev, category: clean }));
+    setFormData((prev) => ({
+      ...prev,
+      categories: prev.categories.includes(clean) ? prev.categories : [...prev.categories, clean]
+    }));
     setNewCategoryName('');
   };
 
+  const startRenameCategory = (cat) => {
+    setEditingCategoryName(cat);
+    setEditingCategoryDraft(cat);
+  };
+
+  const handleSaveCategoryRename = async (oldName) => {
+    const nextName = editingCategoryDraft.trim();
+    if (!nextName || nextName === oldName) {
+      setEditingCategoryName(null);
+      return;
+    }
+
+    const duplicate = categories.some(
+      (c) => c !== oldName && c.toLowerCase() === nextName.toLowerCase()
+    );
+    if (duplicate) {
+      alert('Ya existe una categoría con ese nombre.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const affected = products.filter((p) => getProductCategories(p).includes(oldName));
+
+      for (const prod of affected) {
+        const updatedCats = getProductCategories(prod).map((c) => (c === oldName ? nextName : c));
+        const updatedPrimary = prod.category === oldName ? nextName : prod.category;
+        if (hasSupabaseConfig) {
+          const { error } = await supabase
+            .from('products')
+            .update({ category: updatedPrimary, categories: updatedCats })
+            .eq('id', prod.id);
+          if (error) throw error;
+        }
+      }
+
+      setCategories((prev) => prev.map((c) => (c === oldName ? nextName : c)));
+      setFormData((prev) => ({
+        ...prev,
+        categories: prev.categories.map((c) => (c === oldName ? nextName : c))
+      }));
+      if (selectedCategory === oldName) {
+        setSelectedCategory(nextName);
+      }
+
+      if (hasSupabaseConfig && affected.length > 0) {
+        await fetchProducts();
+      } else if (affected.length > 0) {
+        setProducts((prev) =>
+          prev.map((prod) => {
+            const updatedCats = getProductCategories(prod).map((c) => (c === oldName ? nextName : c));
+            return {
+              ...prod,
+              category: prod.category === oldName ? nextName : prod.category,
+              categories: updatedCats
+            };
+          })
+        );
+      }
+
+      setEditingCategoryName(null);
+      notify(`Categoría renombrada a "${nextName}".`);
+    } catch (err) {
+      alert(`No se pudo renombrar la categoría: ${err?.message || 'Error desconocido'}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleDeleteCategory = (catToDelete) => {
+    const usedCount = countProductsInCategory(catToDelete);
+    if (usedCount > 0) {
+      alert(
+        `No puedes borrar "${catToDelete}" porque ${usedCount === 1 ? 'tiene 1 juguete asignado' : `tiene ${usedCount} juguetes asignados`}.`
+      );
+      return;
+    }
+
     if (!window.confirm(`¿Borrar la categoría "${catToDelete}"?`)) return;
     const remaining = categories.filter((c) => c !== catToDelete);
     setCategories(remaining);
@@ -394,12 +528,24 @@ export default function App() {
     if (selectedCategory === catToDelete) {
       setSelectedCategory('Todo');
     }
-    if (formData.category === catToDelete) {
-      setFormData((prev) => ({
+    setFormData((prev) => {
+      const nextCats = prev.categories.filter((c) => c !== catToDelete);
+      return {
         ...prev,
-        category: remaining[0] || ''
-      }));
-    }
+        categories: nextCats.length ? nextCats : remaining.slice(0, 1)
+      };
+    });
+  };
+
+  const toggleFormCategory = (cat) => {
+    setFormData((prev) => {
+      const exists = prev.categories.includes(cat);
+      if (exists) {
+        if (prev.categories.length === 1) return prev;
+        return { ...prev, categories: prev.categories.filter((c) => c !== cat) };
+      }
+      return { ...prev, categories: [...prev.categories, cat] };
+    });
   };
 
   const handleAddColorToForm = () => {
@@ -424,24 +570,25 @@ export default function App() {
     }));
   };
 
-  const clearSelectedFile = () => {
+  const clearSelectedFiles = () => {
     setImageFile(null);
+    setSecondaryImageFile(null);
     setFileInputKey((prev) => prev + 1);
   };
 
   const resetFormAndCancelEdit = () => {
     setEditingId(null);
     setImageFile(null);
+    setSecondaryImageFile(null);
     setFileInputKey((prev) => prev + 1);
     setNewColorName('');
     setNewColorHex('#FF6E40');
     setFormData({
       ...EMPTY_FORM,
-      category: categories[0] || ''
+      categories: categories[0] ? [categories[0]] : []
     });
   };
 
-  // Ofertas primero por defecto + filtro de Ofertas o Categoría
   const filteredProducts = products
     .filter((product) => {
       const matchesSearch =
@@ -453,7 +600,7 @@ export default function App() {
       if (selectedCategory === 'Ofertas') {
         return Boolean(product.is_on_sale && product.sale_price);
       }
-      return product.category === selectedCategory;
+      return getProductCategories(product).includes(selectedCategory);
     })
     .sort((a, b) => {
       const aOnSale = a.is_on_sale && a.sale_price ? 1 : 0;
@@ -463,7 +610,6 @@ export default function App() {
 
   const printablePages = chunkProducts(filteredProducts, 4);
 
-  // Inventario filtrado y ordenado de menor a mayor existencia
   const inventoryProducts = [...products]
     .filter((p) => {
       if (stockFilter === 'out') return p.stock === 0;
@@ -481,7 +627,7 @@ export default function App() {
 
     const headers = [
       'Juguete',
-      'Categoría',
+      'Categorías',
       'Precio Regular (MXN)',
       'Precio Oferta (MXN)',
       'Colores',
@@ -492,6 +638,7 @@ export default function App() {
     const escapeCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
 
     const rows = inventoryProducts.map((item) => {
+      const catsText = getProductCategories(item).join(' / ') || 'General';
       const colorsText =
         normalizeColors(item.colors)
           .map((c) => c.name)
@@ -500,7 +647,7 @@ export default function App() {
         item.stock === 0 ? 'Agotado' : item.stock <= 3 ? 'Por agotarse' : 'Disponible';
       return [
         item.name,
-        item.category,
+        catsText,
         item.price,
         item.is_on_sale && item.sale_price ? item.sale_price : '',
         colorsText,
@@ -706,14 +853,23 @@ export default function App() {
       return;
     }
 
+    const chosenCategories =
+      formData.categories.length > 0
+        ? formData.categories
+        : [categories[0] || 'General'];
+
     setSubmitting(true);
     try {
       let finalImageUrl =
         formData.image_url.trim() ||
         'https://images.unsplash.com/photo-1559454403-b8fb88521f11?w=600&auto=format&fit=crop&q=80';
+      let finalSecondaryImageUrl = formData.secondary_image_url.trim() || '';
 
       if (imageFile && hasSupabaseConfig) {
         finalImageUrl = await uploadProductImage(imageFile);
+      }
+      if (secondaryImageFile && hasSupabaseConfig) {
+        finalSecondaryImageUrl = await uploadProductImage(secondaryImageFile);
       }
 
       const payload = {
@@ -722,10 +878,12 @@ export default function App() {
         price: parsedPrice,
         sale_price: parsedSalePrice,
         is_on_sale: Boolean(formData.is_on_sale && parsedSalePrice),
-        category: formData.category || categories[0] || 'General',
+        category: chosenCategories[0],
+        categories: chosenCategories,
         stock: parsedStock,
         colors: normalizeColors(formData.colors),
-        image_url: finalImageUrl
+        image_url: finalImageUrl,
+        secondary_image_url: finalSecondaryImageUrl || null
       };
 
       if (hasSupabaseConfig) {
@@ -760,20 +918,23 @@ export default function App() {
     setAdminTab('products');
     setEditingId(product.id);
     setImageFile(null);
+    setSecondaryImageFile(null);
     setFileInputKey((prev) => prev + 1);
     setNewColorName('');
-    if (product.category && !categories.includes(product.category)) {
-      setCategories((prev) => [...prev, product.category]);
+    const prodCats = getProductCategories(product);
+    if (prodCats.length > 0) {
+      setCategories((prev) => Array.from(new Set([...prev, ...prodCats])));
     }
     setFormData({
       name: product.name,
       description: product.description || '',
       price: product.price,
       sale_price: product.sale_price || '',
-      category: product.category || categories[0] || '',
+      categories: prodCats.length > 0 ? prodCats : categories.slice(0, 1),
       stock: String(product.stock ?? 0),
       colors: normalizeColors(product.colors),
       image_url: product.image_url || '',
+      secondary_image_url: product.secondary_image_url || '',
       is_on_sale: Boolean(product.is_on_sale)
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -815,6 +976,11 @@ export default function App() {
       </span>
     );
   };
+
+  const quickViewPhotos = quickViewProduct ? getProductPhotos(quickViewProduct) : [];
+  const quickViewPhotoIndex = quickViewProduct
+    ? activePhotoIndexByProduct[quickViewProduct.id] || 0
+    : 0;
 
   return (
     <div className="min-h-screen bg-[#0B0F19] text-white print:bg-white print:text-slate-900">
@@ -942,6 +1108,10 @@ export default function App() {
                   const productColors = normalizeColors(product.colors);
                   const activeColor = getActiveColor(product);
                   const isOutOfStock = (product.stock ?? 0) <= 0;
+                  const photos = getProductPhotos(product);
+                  const activePhotoIdx = activePhotoIndexByProduct[product.id] || 0;
+                  const currentPhoto = photos[activePhotoIdx] || product.image_url;
+                  const prodCats = getProductCategories(product);
 
                   return (
                     <div
@@ -958,7 +1128,7 @@ export default function App() {
                         title="Ver vista rápida"
                       >
                         <img
-                          src={product.image_url}
+                          src={currentPhoto}
                           alt={product.name}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
@@ -984,6 +1154,33 @@ export default function App() {
                             <Share2 className="w-4 h-4 text-[#FF6E40]" />
                           )}
                         </button>
+
+                        {photos.length > 1 && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-[#0B0F19]/80 px-2.5 py-1 rounded-full border border-slate-700"
+                          >
+                            {photos.map((_src, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() =>
+                                  setActivePhotoIndexByProduct((prev) => ({
+                                    ...prev,
+                                    [product.id]: idx
+                                  }))
+                                }
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer ${
+                                  activePhotoIdx === idx
+                                    ? 'bg-[#FF6E40] text-white'
+                                    : 'text-[#94A3B8] hover:text-white'
+                                }`}
+                              >
+                                Foto {idx + 1}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-col flex-grow">
@@ -1005,9 +1202,9 @@ export default function App() {
                           </button>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 mt-1 mb-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 mt-1 mb-2">
                           <span className="text-xs font-medium text-[#94A3B8] truncate">
-                            {product.category}
+                            {prodCats.join(' • ')}
                           </span>
                           {renderStockBadge(product.stock ?? 0)}
                         </div>
@@ -1144,7 +1341,7 @@ export default function App() {
                               {product.name}
                             </h3>
                             <span className="text-xs font-semibold text-[#FF6E40] mt-0.5 mb-1">
-                              {product.category} •{' '}
+                              {getProductCategories(product).join(' • ')} •{' '}
                               {(product.stock ?? 0) <= 0 ? 'Agotado' : `${product.stock} disponibles`}
                             </span>
                             {productColors.length > 0 && (
@@ -1319,7 +1516,7 @@ export default function App() {
                           <thead>
                             <tr className="border-b border-slate-800 text-xs text-[#94A3B8]">
                               <th className="py-3 px-3">Juguete</th>
-                              <th className="py-3 px-3">Categoría</th>
+                              <th className="py-3 px-3">Categorías</th>
                               <th className="py-3 px-3">Existencia</th>
                               <th className="py-3 px-3 text-right">Acción</th>
                             </tr>
@@ -1328,7 +1525,9 @@ export default function App() {
                             {inventoryProducts.map((item) => (
                               <tr key={item.id} className="hover:bg-[#0B0F19]/60">
                                 <td className="py-3 px-3 font-bold text-white">{item.name}</td>
-                                <td className="py-3 px-3 text-xs text-[#94A3B8]">{item.category}</td>
+                                <td className="py-3 px-3 text-xs text-[#94A3B8]">
+                                  {getProductCategories(item).join(' • ')}
+                                </td>
                                 <td className="py-3 px-3">
                                   <span
                                     className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
@@ -1360,7 +1559,7 @@ export default function App() {
                   </div>
                 ) : (
                   <>
-                    {/* Crear y borrar categorías */}
+                    {/* Crear, renombrar y borrar categorías (con bloqueo si tienen juguetes) */}
                     <div className="bg-[#161E2E] p-6 rounded-3xl border border-slate-800 space-y-4">
                       <h3 className="text-base font-bold text-white flex items-center gap-2">
                         <FolderPlus className="w-4 h-4 text-[#FF6E40]" />
@@ -1388,23 +1587,86 @@ export default function App() {
 
                       {categories.length > 0 && (
                         <div className="flex flex-wrap gap-2 pt-1">
-                          {categories.map((cat) => (
-                            <span
-                              key={cat}
-                              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0B0F19] border border-slate-700 text-xs font-semibold text-white"
-                            >
-                              {cat}
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteCategory(cat)}
-                                className="text-red-400 hover:text-red-300 cursor-pointer"
-                                title={`Borrar categoría ${cat}`}
-                                aria-label={`Borrar categoría ${cat}`}
+                          {categories.map((cat) => {
+                            const usedCount = countProductsInCategory(cat);
+                            const isEditingThis = editingCategoryName === cat;
+
+                            if (isEditingThis) {
+                              return (
+                                <div
+                                  key={cat}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0B0F19] border border-[#FF6E40]"
+                                >
+                                  <input
+                                    type="text"
+                                    value={editingCategoryDraft}
+                                    onChange={(e) => setEditingCategoryDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') handleSaveCategoryRename(cat);
+                                      if (e.key === 'Escape') setEditingCategoryName(null);
+                                    }}
+                                    className="bg-transparent text-xs text-white focus:outline-none w-36"
+                                    autoFocus
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveCategoryRename(cat)}
+                                    className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                                    title="Guardar nombre"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingCategoryName(null)}
+                                    className="text-[#94A3B8] hover:text-white cursor-pointer"
+                                    title="Cancelar"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <span
+                                key={cat}
+                                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0B0F19] border border-slate-700 text-xs font-semibold text-white"
                               >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </span>
-                          ))}
+                                <span>{cat}</span>
+                                {usedCount > 0 && (
+                                  <span className="text-[10px] text-[#94A3B8]">({usedCount})</span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => startRenameCategory(cat)}
+                                  className="text-[#94A3B8] hover:text-[#FF6E40] cursor-pointer"
+                                  title={`Editar nombre de ${cat}`}
+                                  aria-label={`Editar nombre de ${cat}`}
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                </button>
+                                {usedCount > 0 ? (
+                                  <span
+                                    className="text-slate-600 inline-flex items-center"
+                                    title={`En uso por ${usedCount} ${usedCount === 1 ? 'juguete' : 'juguetes'}`}
+                                  >
+                                    <Lock className="w-3 h-3" />
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteCategory(cat)}
+                                    className="text-red-400 hover:text-red-300 cursor-pointer"
+                                    title={`Borrar categoría ${cat}`}
+                                    aria-label={`Borrar categoría ${cat}`}
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </span>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -1424,17 +1686,6 @@ export default function App() {
                           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                           className="px-4 py-2.5 rounded-2xl bg-[#0B0F19] border border-slate-700 text-sm text-white"
                         />
-                        <select
-                          value={formData.category}
-                          onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                          className="px-4 py-2.5 rounded-2xl bg-[#0B0F19] border border-slate-700 text-sm text-white"
-                        >
-                          {categories.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
-                            </option>
-                          ))}
-                        </select>
 
                         <input
                           type="number"
@@ -1444,6 +1695,33 @@ export default function App() {
                           onChange={(e) => setFormData({ ...formData, price: e.target.value })}
                           className="px-4 py-2.5 rounded-2xl bg-[#0B0F19] border border-slate-700 text-sm text-white"
                         />
+
+                        {/* Múltiples categorías */}
+                        <div className="sm:col-span-2 bg-[#0B0F19] p-4 rounded-2xl border border-slate-800 space-y-2.5">
+                          <label className="text-xs font-bold text-[#94A3B8] block">
+                            Categorías del juguete (puedes elegir 1 o más)
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            {categories.map((cat) => {
+                              const checked = formData.categories.includes(cat);
+                              return (
+                                <button
+                                  key={cat}
+                                  type="button"
+                                  onClick={() => toggleFormCategory(cat)}
+                                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${
+                                    checked
+                                      ? 'bg-[#FF6E40] text-white border-[#FF6E40]'
+                                      : 'bg-[#161E2E] text-[#94A3B8] border-slate-700 hover:text-white'
+                                  }`}
+                                >
+                                  {checked ? '✓ ' : ''}
+                                  {cat}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
 
                         <input
                           type="number"
@@ -1455,34 +1733,61 @@ export default function App() {
                           className="px-4 py-2.5 rounded-2xl bg-[#0B0F19] border border-slate-700 text-sm text-white"
                         />
 
-                        <div className="space-y-2">
-                          <div className="flex items-center gap-2">
-                            <input
-                              key={fileInputKey}
-                              type="file"
-                              accept="image/*"
-                              onChange={(e) => setImageFile(e.target.files?.[0] || null)}
-                              className="w-full text-xs text-[#94A3B8] file:mr-3 file:py-2 file:px-3 file:rounded-full file:border-0 file:bg-[#0B0F19] file:text-white hover:file:bg-slate-800"
-                            />
-                            {imageFile && (
+                        {/* Hasta 2 fotos */}
+                        <div className="bg-[#0B0F19] p-4 rounded-2xl border border-slate-800 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <label className="text-xs font-bold text-[#94A3B8] flex items-center gap-1.5">
+                              <Images className="w-4 h-4 text-[#FF6E40]" />
+                              Fotos del juguete (máximo 2)
+                            </label>
+                            {(imageFile || secondaryImageFile) && (
                               <button
                                 type="button"
-                                onClick={clearSelectedFile}
-                                className="px-3 py-1.5 rounded-full bg-red-950/60 hover:bg-red-900/70 border border-red-700/60 text-red-300 text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                                title="Quitar archivo seleccionado"
+                                onClick={clearSelectedFiles}
+                                className="text-[11px] font-bold text-red-400 hover:text-red-300 cursor-pointer"
                               >
-                                <X className="w-3.5 h-3.5" />
-                                Quitar archivo
+                                Quitar archivos
                               </button>
                             )}
                           </div>
-                          <input
-                            type="text"
-                            placeholder="O pega URL de imagen (opcional)"
-                            value={formData.image_url}
-                            onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
-                            className="w-full px-4 py-2 rounded-2xl bg-[#0B0F19] border border-slate-700 text-xs text-white"
-                          />
+
+                          <div className="space-y-1.5">
+                            <span className="text-[11px] text-[#94A3B8] block">Foto 1 (principal)</span>
+                            <input
+                              key={`main-${fileInputKey}`}
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => setImageFile(e.target.files?.[0] || null)}
+                              className="w-full text-xs text-[#94A3B8] file:mr-2 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:bg-[#161E2E] file:text-white"
+                            />
+                            <input
+                              type="text"
+                              placeholder="O URL foto 1"
+                              value={formData.image_url}
+                              onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
+                              className="w-full px-3 py-1.5 rounded-xl bg-[#161E2E] border border-slate-700 text-xs text-white"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5 pt-2 border-t border-slate-800">
+                            <span className="text-[11px] text-[#94A3B8] block">Foto 2 (opcional)</span>
+                            <input
+                              key={`sec-${fileInputKey}`}
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => setSecondaryImageFile(e.target.files?.[0] || null)}
+                              className="w-full text-xs text-[#94A3B8] file:mr-2 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:bg-[#161E2E] file:text-white"
+                            />
+                            <input
+                              type="text"
+                              placeholder="O URL foto 2 (opcional)"
+                              value={formData.secondary_image_url}
+                              onChange={(e) =>
+                                setFormData({ ...formData, secondary_image_url: e.target.value })
+                              }
+                              className="w-full px-3 py-1.5 rounded-xl bg-[#161E2E] border border-slate-700 text-xs text-white"
+                            />
+                          </div>
                         </div>
 
                         {/* Colores disponibles */}
@@ -1626,7 +1931,8 @@ export default function App() {
                             <div className="min-w-0">
                               <h4 className="font-bold text-sm text-white truncate">{p.name}</h4>
                               <p className="text-xs text-[#94A3B8]">
-                                ${p.is_on_sale && p.sale_price ? p.sale_price : p.price} MXN • {p.category} •{' '}
+                                ${p.is_on_sale && p.sale_price ? p.sale_price : p.price} MXN •{' '}
+                                {getProductCategories(p).join(' / ')} •{' '}
                                 {(p.stock ?? 0) <= 0 ? 'Agotado' : `${p.stock} pzas`}
                               </p>
                             </div>
@@ -1673,16 +1979,41 @@ export default function App() {
               <X className="w-4 h-4" />
             </button>
 
-            <div className="h-64 md:h-auto bg-white flex items-center justify-center">
+            <div className="relative h-64 md:h-auto bg-white flex items-center justify-center">
               <img
-                src={quickViewProduct.image_url}
+                src={quickViewPhotos[quickViewPhotoIndex] || quickViewProduct.image_url}
                 alt={quickViewProduct.name}
                 className="w-full h-full object-cover"
               />
+              {quickViewPhotos.length > 1 && (
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-[#0B0F19]/85 px-3 py-1 rounded-full border border-slate-700">
+                  {quickViewPhotos.map((_src, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() =>
+                        setActivePhotoIndexByProduct((prev) => ({
+                          ...prev,
+                          [quickViewProduct.id]: idx
+                        }))
+                      }
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold cursor-pointer ${
+                        quickViewPhotoIndex === idx
+                          ? 'bg-[#FF6E40] text-white'
+                          : 'text-[#94A3B8] hover:text-white'
+                      }`}
+                    >
+                      Foto {idx + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="p-6 flex flex-col">
-              <span className="text-xs font-bold text-[#FF6E40]">{quickViewProduct.category}</span>
+              <span className="text-xs font-bold text-[#FF6E40]">
+                {getProductCategories(quickViewProduct).join(' • ')}
+              </span>
               <h2 className="text-2xl font-black text-white mt-1">{quickViewProduct.name}</h2>
               <div className="mt-2 mb-3">{renderStockBadge(quickViewProduct.stock ?? 0)}</div>
 
