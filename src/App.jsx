@@ -244,7 +244,7 @@ const EMPTY_FORM = {
   price: '',
   sale_price: '',
   categories: ['Figuras de Acción'],
-  stock: '10',
+  stock: '',
   colors: [],
   image_url: '',
   secondary_image_url: '',
